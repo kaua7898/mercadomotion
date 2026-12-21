@@ -20,6 +20,7 @@ FREE_DAILY = 3
 MODELS = {
     "chatgpt": ("openai", "gpt-5.5", "ChatGPT (GPT-5.5)"),
     "gemini": ("gemini", "gemini-3.5-flash", "Gemini 3.5 Flash"),
+    "gemini_pro": ("gemini", "gemini-3.1-pro-preview", "Gemini 3.1 Pro"),
     "claude": ("anthropic", "claude-sonnet-5-5", "Claude Sonnet"),
 }
 

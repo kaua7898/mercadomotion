@@ -115,11 +115,11 @@ export default function AIScript() {
           ))}
           <div>
             <span className="text-xs text-[#A7A9B8]">Modelo de IA</span>
-            <div className="mt-1 grid grid-cols-3 gap-2">
+            <div className="mt-1 grid grid-cols-2 gap-2">
               {models.map((m) => (
                 <button key={m.id} onClick={() => set("model")(m.id)} data-testid={`ai-model-${m.id}`}
-                  className={`h-11 rounded-xl text-xs font-semibold border ${form.model === m.id ? "bg-[#2EE9C6] text-[#0B0B10] border-transparent" : "bg-[#0B0B10] border-[#24243A] text-[#A7A9B8]"}`}>
-                  {m.id === "chatgpt" ? "ChatGPT" : m.id === "gemini" ? "Gemini" : "Claude"}
+                  className={`h-11 rounded-xl text-xs font-semibold border transition-colors duration-150 hover:border-[#2EE9C6]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2EE9C6] ${form.model === m.id ? "bg-[#2EE9C6] text-[#0B0B10] border-transparent" : "bg-[#0B0B10] border-[#24243A] text-[#A7A9B8]"}`}>
+                  {({ chatgpt: "ChatGPT", gemini: "Gemini Flash", gemini_pro: "Gemini Pro", claude: "Claude" })[m.id] || m.label}
                 </button>
               ))}
             </div>
