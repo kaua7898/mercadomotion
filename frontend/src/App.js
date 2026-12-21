@@ -1,54 +1,63 @@
-import { useEffect } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import { useEffect } from "react";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { Toaster } from "sonner";
+import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import RequireAuth from "@/components/auth/RequireAuth";
+import { AppProvider } from "@/context/AppContext";
+import Navbar from "@/components/layout/Navbar";
+import Footer from "@/components/layout/Footer";
+import Home from "@/pages/Home";
+import Explore from "@/pages/Explore";
+import ProductPage from "@/pages/ProductPage";
+import Pricing from "@/pages/Pricing";
+import Cart from "@/pages/Cart";
+import AIScript from "@/pages/AIScript";
+import Library from "@/pages/Library";
+import Creator from "@/pages/Creator";
+import Admin from "@/pages/Admin";
+import { PaymentCancel, PaymentSuccess } from "@/pages/Payment";
+import { SignInPage, SignUpPage } from "@/pages/Auth";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
-
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    // The marker attribute below lets the platform probe detect the stock splash — remove it with this page
-    <div data-emergent-splash>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
+function ScrollTop() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return null;
+}
 
 function App() {
+  useEffect(() => { document.documentElement.classList.add("dark"); document.title = "mercadomotion.ai — Templates de Motion Narrativo"; }, []);
   return (
     <div className="App">
       <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
+        <ClerkAuthProvider>
+          <AppProvider>
+            <ScrollTop />
+            <Navbar />
+            <main>
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/explorar" element={<Explore />} />
+                <Route path="/packs" element={<Explore presetType="pack" title="Packs de Motion" eyebrow="Economize com packs" />} />
+                <Route path="/ferramentas" element={<Explore presetType="plugin,tool" title="Plugins, scripts e ferramentas premium" eyebrow="Ferramentas" />} />
+                <Route path="/template/:slug" element={<ProductPage />} />
+                <Route path="/precos" element={<Pricing />} />
+                <Route path="/carrinho" element={<Cart />} />
+                <Route path="/roteiro-ia" element={<AIScript />} />
+                <Route path="/biblioteca" element={<RequireAuth><Library /></RequireAuth>} />
+                <Route path="/criador" element={<RequireAuth><Creator /></RequireAuth>} />
+                <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
+                <Route path="/payment/success" element={<PaymentSuccess />} />
+                <Route path="/payment/cancel" element={<PaymentCancel />} />
+                <Route path="/sign-in/*" element={<SignInPage />} />
+                <Route path="/sign-up/*" element={<SignUpPage />} />
+                <Route path="*" element={<div className="max-w-7xl mx-auto px-4 py-24 text-center"><h1 className="text-4xl font-bold">Página não encontrada</h1></div>} />
+              </Routes>
+            </main>
+            <Footer />
+            <Toaster theme="dark" position="bottom-right" richColors />
+          </AppProvider>
+        </ClerkAuthProvider>
       </BrowserRouter>
     </div>
   );

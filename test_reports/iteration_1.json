@@ -1,0 +1,23 @@
+{
+  "summary": "Backend: 160/160 checks in /app/backend_test.py passed (catalog, auth/roles, downloads/access, Stripe checkout, creator/admin flows, uploads, AI streaming x3 models, quota, soft delete). UI (public + member + creator): home, explore filters, product page player/personalize/cart, signed-out checkout redirect, Stripe sandbox cart payment with 4242 card -> /payment/success -> library, download zip, AI roteiro streaming + apply to template, creator dashboard/new item form/uploads all work. NOT tested in UI: /admin tabs (Aprovacao/Produtos/Vendas/Criadores/Usuarios), creator application UI submit, subscription payment completion via UI (only redirect to Stripe verified), mobile viewport, sign-in page Clerk widget rendering (bot protection/loading - screenshot showed empty right pane).",
+  "backend_issues": {"critical_bugs": [], "flaky_endpoints": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ProductForm live preview", "issue": "Preview ignores title/subtitle fields and only reflects scene fields; submit blocked with toast 'Preencha pelo menos a cena de gancho' even when title is filled (could confuse creators)", "selector": "[data-testid='creator-submit-template-button']", "fix_priority": "LOW"},
+      {"component": "AIScript", "issue": "'Aplicar no template' button is shown with no template selected and only toasts; consider hiding/disabling", "selector": "[data-testid='ai-script-apply-button']", "fix_priority": "LOW"},
+      {"component": "Navbar", "issue": "Nav links use data-testid nav-<name>-link (not nav-<name>); fine, just note", "selector": "[data-testid^='nav-']", "fix_priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"flow": "Tool items", "issue": "All 'Ferramenta' cards share identical preview artwork/text ('Tudo em um so acesso'), looks repetitive", "affected_selectors": ["/ferramentas product cards"]},
+      {"flow": "Sign-in page", "issue": "Clerk widget not visible in screenshot (right pane empty) - likely headless/dev-instance loading, not verified readable on dark theme", "affected_selectors": ["[data-testid='sign-in-page']"]}
+    ]
+  },
+  "passed_tests": ["Public catalog API filters/sort/pagination/meta/plans", "401/403 role enforcement, last-admin 409, env isolation", "Download access control incl. subscriber/pack/tool rules, zip contents (.jsx plugin)", "Stripe checkout subscription + cart (checkout.stripe.com, server-side price, owned items skipped, 409 active sub, bad origin 400, webhook bad sig 400)", "Real Stripe sandbox payment via UI -> success page paid, library items, tool delivery text, creator earning 70% created once, refunded status not re-fulfilled", "Admin payouts mark-paid, stats, sales, applications approve -> creator role", "Uploads validation (ext/kind/50MB), public media only for cover/preview", "AI roteiro streaming chatgpt/gemini/claude, 402 after 3 free, history, soft delete, apply to template prefill", "Home/Explore/Packs/Ferramentas/Product page/Cart/Pricing/Library/Creator UI flows"],
+  "test_report_links": ["/app/backend_test.py", "/app/tests/helpers.py"],
+  "success_percentage": "backend: 100%, frontend: ~95% of tested flows (admin UI untested)",
+  "updated_files": ["/app/backend_test.py", "/app/tests/helpers.py"],
+  "action_item_for_main_agent": "No blocking bugs found. Optionally address the LOW items. Admin UI (/admin tabs) and creator-application UI form submission were not UI-tested - retest those. Leftover test data: TEST_ products ('TEST_ Creator Item UI' approved & purchased by member, 'TEST_ UI Template' pending), test users mm.admin/creator/member/applicant+clerk_test@example.com (applicant has role member), 1 paid cart transaction; delete TEST_ products if unwanted. Test credentials file /app/memory/test_credentials.md exists and is valid (applicant user mm.applicant+clerk_test@example.com not listed there).",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}
