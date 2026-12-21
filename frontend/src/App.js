@@ -1,6 +1,6 @@
 import "@/App.css";
 import { useEffect } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import RequireAuth from "@/components/auth/RequireAuth";
@@ -11,9 +11,9 @@ import Home from "@/pages/Home";
 import Explore from "@/pages/Explore";
 import ProductPage from "@/pages/ProductPage";
 import Pricing from "@/pages/Pricing";
-import Cart from "@/pages/Cart";
-import AIScript from "@/pages/AIScript";
-import Library from "@/pages/Library";
+import Studio from "@/pages/Studio";
+import MyVideos from "@/pages/MyVideos";
+import MercadoPrompt from "@/pages/MercadoPrompt";
 import Creator from "@/pages/Creator";
 import Admin from "@/pages/Admin";
 import { PaymentCancel, PaymentSuccess } from "@/pages/Payment";
@@ -25,8 +25,14 @@ function ScrollTop() {
   return null;
 }
 
+function Chrome({ children }) {
+  const { pathname } = useLocation();
+  const studio = /^\/estudio\/.+/.test(pathname);
+  return (<>{children}{!studio && <Footer />}</>);
+}
+
 function App() {
-  useEffect(() => { document.documentElement.classList.add("dark"); document.title = "mercadomotion.ai — Templates de Motion Narrativo"; }, []);
+  useEffect(() => { document.documentElement.classList.add("dark"); document.title = "mercadomotion.ai — Vídeos de 15s prontos para editar"; }, []);
   return (
     <div className="App">
       <BrowserRouter>
@@ -34,27 +40,37 @@ function App() {
           <AppProvider>
             <ScrollTop />
             <Navbar />
-            <main>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/explorar" element={<Explore />} />
-                <Route path="/packs" element={<Explore presetType="pack" title="Packs de Motion" eyebrow="Economize com packs" />} />
-                <Route path="/ferramentas" element={<Explore presetType="plugin,tool" title="Plugins, scripts e ferramentas premium" eyebrow="Ferramentas" />} />
-                <Route path="/template/:slug" element={<ProductPage />} />
-                <Route path="/precos" element={<Pricing />} />
-                <Route path="/carrinho" element={<Cart />} />
-                <Route path="/roteiro-ia" element={<AIScript />} />
-                <Route path="/biblioteca" element={<RequireAuth><Library /></RequireAuth>} />
-                <Route path="/criador" element={<RequireAuth><Creator /></RequireAuth>} />
-                <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
-                <Route path="/payment/success" element={<PaymentSuccess />} />
-                <Route path="/payment/cancel" element={<PaymentCancel />} />
-                <Route path="/sign-in/*" element={<SignInPage />} />
-                <Route path="/sign-up/*" element={<SignUpPage />} />
-                <Route path="*" element={<div className="max-w-7xl mx-auto px-4 py-24 text-center"><h1 className="text-4xl font-bold">Página não encontrada</h1></div>} />
-              </Routes>
-            </main>
-            <Footer />
+            <Chrome>
+              <main>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/explorar" element={<Explore />} />
+                  <Route path="/templates" element={<Explore presetType="template" title="Templates narrativos" eyebrow="Histórias em 15s" />} />
+                  <Route path="/motion-de-texto" element={<Explore presetType="text" title="Motion de texto" eyebrow="Tipografia cinética & legendas" />} />
+                  <Route path="/numeros-e-graficos" element={<Explore presetType="data" title="Números e gráficos" eyebrow="Contadores, KPIs e charts" />} />
+                  <Route path="/mockups" element={<Explore presetType="mockup" title="Mockups com a sua marca" eyebrow="Celular, notebook, tablet, monitor e outdoor" />} />
+                  <Route path="/template/:slug" element={<ProductPage />} />
+                  <Route path="/precos" element={<Pricing />} />
+                  <Route path="/mercado-prompt" element={<MercadoPrompt />} />
+                  <Route path="/estudio" element={<RequireAuth><MyVideos /></RequireAuth>} />
+                  <Route path="/estudio/:slug" element={<RequireAuth><Studio /></RequireAuth>} />
+                  <Route path="/criador" element={<RequireAuth><Creator /></RequireAuth>} />
+                  <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
+                  <Route path="/payment/success" element={<PaymentSuccess />} />
+                  <Route path="/payment/cancel" element={<PaymentCancel />} />
+                  <Route path="/sign-in/*" element={<SignInPage />} />
+                  <Route path="/sign-up/*" element={<SignUpPage />} />
+                  <Route path="/roteiro-ia" element={<Navigate to="/mercado-prompt" replace />} />
+                  <Route path="/biblioteca" element={<Navigate to="/estudio" replace />} />
+                  <Route path="/meus-videos" element={<Navigate to="/estudio" replace />} />
+                  <Route path="/planos" element={<Navigate to="/precos" replace />} />
+                  <Route path="/carrinho" element={<Navigate to="/explorar" replace />} />
+                  <Route path="/packs" element={<Navigate to="/explorar" replace />} />
+                  <Route path="/ferramentas" element={<Navigate to="/explorar" replace />} />
+                  <Route path="*" element={<div className="max-w-7xl mx-auto px-4 py-24"><h1 className="text-4xl font-bold">Página não encontrada</h1></div>} />
+                </Routes>
+              </main>
+            </Chrome>
             <Toaster theme="dark" position="bottom-right" richColors />
           </AppProvider>
         </ClerkAuthProvider>

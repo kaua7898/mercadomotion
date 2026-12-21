@@ -21,8 +21,10 @@ import payments
 from payments import HOUSE_ID, active_subscription
 import ai
 from storage import APP_NAME, MIME_TYPES, StorageError, get_object, put_object
-from kits import build_zip, plugin_files, template_kit_files
 import seed_data as S
+import seed_v2 as V2
+import studio
+import prompt
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -41,6 +43,9 @@ INDEXES = {
     "earnings": [IndexModel([("creator_id", ASCENDING), ("status", ASCENDING)], name="creator_status")],
     "scripts": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "creator_applications": [IndexModel([("user_id", ASCENDING)], name="user_id", unique=True)],
+    "projects": [IndexModel([("user_id", ASCENDING), ("product_id", ASCENDING)], name="user_product", unique=True)],
+    "prompts": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
+    "prompt_usage": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "downloads": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
 }
 
@@ -139,32 +144,51 @@ async def upgrade_house_previews():
                                      {"$set": {"preview": pv, "preview_v": 2}})
 
 
+async def migrate_catalog_v2():
+    """Idempotent: 15s videos, fixed price table, tips; retire packs/plugins/tools (soft archive)."""
+    if await db.meta.find_one({"key": "catalog_v", "value": {"$gte": 2}}):
+        return
+    await db.products.update_many({"type": {"$in": ["pack", "plugin", "tool"]}, "status": {"$ne": "archived"}},
+                                  {"$set": {"status": "archived", "retired_v2": True}})
+    async for p in db.products.find({"type": "template"}, {"_id": 0, "id": 1, "category": 1}):
+        await db.products.update_one({"id": p["id"]}, {"$set": {
+            "duration": "0:15", "price_cents": V2.PRICES["template"], "aspects": V2.ASPECTS,
+            "tips": V2.tips_for("template", p.get("category"))}})
+    base = {"owner_id": HOUSE_ID, "owner_name": "mercadomotion.ai", "status": "approved", "sales": 0, "downloads": 0,
+            "files": [], "cover_id": None, "preview_video_id": None, "pack_item_ids": [], "delivery": None,
+            "included_in_subscription": True, "duration": "0:15", "resolution": "1080p", "software": ["Mercado Estúdio"],
+            "aspects": V2.ASPECTS}
+    new = 0
+    for i, d in enumerate([*V2.text_docs(), *V2.data_docs(), *V2.mockup_docs()]):
+        if await db.products.find_one({"slug": d["slug"]}):
+            continue
+        await db.products.insert_one({**base, **d, "id": str(uuid.uuid4()), "price_cents": V2.PRICES[d["type"]],
+                                      "featured": i % 3 == 0, "rating": round(4.7 + (i % 3) * 0.1, 1), "kit": d["type"],
+                                      "description": f"{d['subtitle']}. Vídeo de 15 segundos editável no Mercado Estúdio: "
+                                                     f"troque textos, cores e formato e baixe em MP4 1080p.",
+                                      "includes": ["Vídeo MP4 15s em 1080p", "Formatos 9:16, 1:1 e 16:9",
+                                                   "Textos e cores editáveis", "Edição automática com IA (assinantes)"],
+                                      "tips": V2.tips_for(d["type"], d["category"]), "created_at": now_iso()})
+        new += 1
+    await db.meta.update_one({"key": "catalog_v"}, {"$set": {"key": "catalog_v", "value": 2, "at": now_iso()}}, upsert=True)
+    logger.info("catalog v2 migration: %d new items", new)
+
+
 # ---------------- Helpers ----------------
 PUBLIC_EXCLUDE = {"_id": 0, "delivery": 0, "review_note": 0}
 
 
 def public_product(p: dict) -> dict:
-    p = {k: v for k, v in p.items() if k not in ("_id", "delivery")}
+    """Catalog never shows prices: they only appear at download/checkout time."""
+    p = {k: v for k, v in p.items() if k not in ("_id", "delivery", "price_cents", "sales")}
+    if not p.get("tips"):
+        p["tips"] = V2.tips_for(p.get("type", "template"), p.get("category"))
     p["files"] = [{"id": f.get("id"), "name": f.get("name"), "size": f.get("size")} for f in p.get("files", [])]
     return p
 
 
-async def can_download(member: dict, product: dict) -> tuple:
-    if member["role"] == "admin" or product.get("owner_id") == member["user_id"]:
-        return True, "owner"
-    if await db.purchases.find_one({"user_id": member["user_id"], "product_id": product["id"]}):
-        return True, "purchased"
-    # bought a pack that contains this item
-    packs = await db.products.find({"type": "pack", "pack_item_ids": product["id"]}, {"id": 1, "_id": 0}).to_list(50)
-    if packs and await db.purchases.find_one({"user_id": member["user_id"], "product_id": {"$in": [x["id"] for x in packs]}}):
-        return True, "pack"
-    if product.get("included_in_subscription") and await active_subscription(member["user_id"]):
-        return True, "subscription"
-    return False, None
-
-
 # ---------------- Public catalog ----------------
-TYPES = ["template", "pack", "plugin", "tool"]
+TYPES = V2.TYPES
 
 
 @api.get("/")
@@ -174,7 +198,7 @@ async def root():
 
 @api.get("/catalog/meta")
 async def catalog_meta():
-    pipeline = [{"$match": {"status": "approved"}}, {"$group": {"_id": {"c": "$category", "t": "$type"}, "n": {"$sum": 1}}}]
+    pipeline = [{"$match": {"status": "approved", "type": {"$in": TYPES}}}, {"$group": {"_id": {"c": "$category", "t": "$type"}, "n": {"$sum": 1}}}]
     cats, types = {}, {t: 0 for t in TYPES}
     async for r in db.products.aggregate(pipeline):
         cats[r["_id"]["c"]] = cats.get(r["_id"]["c"], 0) + r["n"]
@@ -193,7 +217,7 @@ async def list_products(type: Optional[str] = None, category: Optional[str] = No
                         page: int = Query(1, ge=1), limit: int = Query(24, ge=1, le=60)):
     flt = {"status": "approved"}
     if type:
-        types = [t for t in type.split(",") if t in TYPES]
+        types = [t for t in type.split(",") if t in TYPES] or TYPES
         flt["type"] = {"$in": types}
     if category:
         flt["category"] = category
@@ -204,8 +228,10 @@ async def list_products(type: Optional[str] = None, category: Optional[str] = No
     if q:
         rx = {"$regex": re.escape(q.strip()[:60]), "$options": "i"}
         flt["$or"] = [{"title": rx}, {"subtitle": rx}, {"tags": rx}, {"category": rx}]
+    if not type:
+        flt["type"] = {"$in": TYPES}
     sorts = {"featured": [("featured", -1), ("sales", -1), ("created_at", -1)], "new": [("created_at", -1)],
-             "price_asc": [("price_cents", 1)], "price_desc": [("price_cents", -1)], "popular": [("sales", -1), ("downloads", -1)]}
+             "popular": [("sales", -1), ("downloads", -1)]}
     total = await db.products.count_documents(flt)
     items = await db.products.find(flt, PUBLIC_EXCLUDE).sort(sorts.get(sort, sorts["featured"])) \
         .skip((page - 1) * limit).limit(limit).to_list(limit)
@@ -215,19 +241,12 @@ async def list_products(type: Optional[str] = None, category: Optional[str] = No
 
 @api.get("/products/{slug}")
 async def get_product(slug: str):
-    p = await db.products.find_one({"slug": slug, "status": "approved"}, PUBLIC_EXCLUDE)
+    p = await db.products.find_one({"slug": slug, "status": "approved", "type": {"$in": TYPES}}, PUBLIC_EXCLUDE)
     if not p:
         raise HTTPException(404, "Item não encontrado")
-    pack_items = []
-    if p.get("pack_item_ids"):
-        pack_items = await db.products.find({"id": {"$in": p["pack_item_ids"]}, "status": "approved"}, PUBLIC_EXCLUDE).to_list(60)
-    related = await db.products.find({"status": "approved", "type": p["type"], "id": {"$ne": p["id"]},
-                                      "$or": [{"category": p["category"]}, {"featured": True}]}, PUBLIC_EXCLUDE) \
-        .sort("sales", -1).limit(4).to_list(4)
-    in_packs = await db.products.find({"type": "pack", "status": "approved", "pack_item_ids": p["id"]},
-                                      {"_id": 0, "id": 1, "slug": 1, "title": 1, "price_cents": 1}).to_list(10)
-    return {**public_product(p), "pack_items": [public_product(x) for x in pack_items],
-            "related": [public_product(x) for x in related], "in_packs": in_packs}
+    related = await db.products.find({"status": "approved", "type": p["type"], "id": {"$ne": p["id"]}},
+                                     PUBLIC_EXCLUDE).sort([("featured", -1), ("downloads", -1)]).limit(4).to_list(4)
+    return {**public_product(p), "related": [public_product(x) for x in related]}
 
 
 @api.get("/media/{file_id}")
@@ -251,75 +270,6 @@ async def me(member=Depends(current_member)):
             "role": member["role"], "subscription": {"active": bool(sub), "plan": sub["lookup_key"] if sub else None,
                                                     "since": sub["created_at"].isoformat() if sub and hasattr(sub["created_at"], "isoformat") else None},
             "creator_application": app_}
-
-
-@api.get("/products/{product_id}/access")
-async def product_access(product_id: str, member=Depends(current_member)):
-    p = await db.products.find_one({"id": product_id}, {"_id": 0})
-    if not p or (p["status"] != "approved" and p.get("owner_id") != member["user_id"] and member["role"] != "admin"):
-        raise HTTPException(404, "Item não encontrado")
-    ok, reason = await can_download(member, p)
-    owned = bool(await db.purchases.find_one({"user_id": member["user_id"], "product_id": product_id}))
-    return {"can_download": ok and p["type"] != "tool", "reason": reason, "owned": owned,
-            "delivery": p.get("delivery") if (p["type"] == "tool" and (owned or member["role"] == "admin")) else None}
-
-
-@api.get("/products/{product_id}/download")
-async def download(product_id: str, member=Depends(current_member)):
-    p = await db.products.find_one({"id": product_id}, {"_id": 0})
-    if not p:
-        raise HTTPException(404, "Item não encontrado")
-    ok, _ = await can_download(member, p)
-    if not ok or (p["status"] != "approved" and p.get("owner_id") != member["user_id"] and member["role"] != "admin"):
-        raise HTTPException(404, "Item não encontrado")
-    if p["type"] == "tool":
-        raise HTTPException(400, "Ferramentas externas são entregues pela Biblioteca")
-    files = []
-    if p["type"] == "pack":
-        items = await db.products.find({"id": {"$in": p.get("pack_item_ids", [])}}, {"_id": 0}).to_list(60)
-        for it in items:
-            files += [(f"{it['slug']}/{n}", d) for n, d in template_kit_files(it)]
-    elif p["type"] == "plugin" and p.get("kit") in ("text_animator", "mockup_replacer", "render_booster", "expressions"):
-        files += plugin_files(p)
-    else:
-        files += [(f"kit/{n}", d) for n, d in template_kit_files(p)]
-    for f in p.get("files", []):
-        rec = await db.files.find_one({"id": f["id"], "is_deleted": False}, {"_id": 0})
-        if rec:
-            try:
-                data, _ct = await run_in_threadpool(get_object, rec["storage_path"])
-                files.append((f"projeto/{rec['original_filename']}", data))
-            except StorageError as e:
-                raise HTTPException(e.status if e.status in (402, 403, 404, 503) else 502, e.message)
-    blob = await run_in_threadpool(build_zip, files)
-    await db.products.update_one({"id": product_id}, {"$inc": {"downloads": 1}})
-    await db.downloads.insert_one({"user_id": member["user_id"], "product_id": product_id, "title": p["title"],
-                                   "created_at": now_iso()})
-    return Response(content=blob, media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{p["slug"]}-mercadomotion.zip"'})
-
-
-@api.get("/library")
-async def library(member=Depends(current_member)):
-    purchases = await db.purchases.find({"user_id": member["user_id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
-    ids = [x["product_id"] for x in purchases]
-    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": ids}}, {"_id": 0})}
-    items = []
-    for x in purchases:
-        p = prods.get(x["product_id"])
-        if not p:
-            continue
-        items.append({**public_product(p), "purchased_at": x["created_at"],
-                      "delivery": p.get("delivery") if p["type"] == "tool" else None})
-    sub = await active_subscription(member["user_id"])
-    orders = await db.payment_transactions.find({"user_id": member["user_id"], "payment_status": {"$ne": "pending"}},
-                                                {"_id": 0, "session_id": 1, "kind": 1, "lookup_key": 1, "items": 1,
-                                                 "amount_cents": 1, "payment_status": 1, "subscription_status": 1,
-                                                 "created_at": 1}).sort("created_at", -1).to_list(100)
-    downloads = await db.downloads.find({"user_id": member["user_id"]}, {"_id": 0}).sort("created_at", -1).to_list(30)
-    return {"items": items, "orders": orders, "downloads": downloads,
-            "subscription": {"active": bool(sub), "plan": sub["lookup_key"] if sub else None,
-                             "status": sub.get("subscription_status") if sub else None}}
 
 
 # ---------------- Uploads ----------------
@@ -354,7 +304,11 @@ async def upload(file: UploadFile = File(...), kind: str = Form(...), member=Dep
 # ---------------- Product write (creator / admin) ----------------
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 VARIANTS = {"saas", "bold", "minimal", "ecom"}
-MOCKUPS = {"dashboard", "phone", "browser", "social", "product", "type", "logo", "code"}
+MOCKUPS = {"dashboard", "phone", "browser", "social", "product", "type", "logo", "chart", "device"}
+STYLES = {"kinetic", "impact", "captions", "typewriter", "stack", "split"}
+CHARTS = {"counter", "kpi", "bars", "line", "donut", "compare", "progress"}
+DEVICES = {"phone", "laptop", "tablet", "monitor", "billboard"}
+ANGLES = {"front", "tilt", "iso", "close"}
 
 
 class Scene(BaseModel):
@@ -372,9 +326,21 @@ class Palette(BaseModel):
     text: str = "#F5F6FA"
 
 
+class Chart(BaseModel):
+    kind: str = "bars"
+    values: List[float] = Field(default_factory=list, max_length=8)
+    labels: List[str] = Field(default_factory=list, max_length=8)
+    prefix: str = Field("", max_length=4)
+    suffix: str = Field("", max_length=4)
+
+
 class Preview(BaseModel):
     variant: str = "saas"
     mockup: str = "dashboard"
+    style: Optional[str] = None
+    device: Optional[str] = None
+    angle: Optional[str] = None
+    chart: Optional[Chart] = None
     palette: Palette = Palette()
     scenes: List[Scene] = Field(default_factory=list, max_length=6)
 
@@ -386,7 +352,7 @@ class ProductIn(BaseModel):
     description: str = Field("", max_length=3000)
     category: str = Field(..., min_length=2, max_length=40)
     tags: List[str] = Field(default_factory=list, max_length=10)
-    price_cents: int = Field(..., ge=500, le=500000)
+    price_cents: Optional[int] = None  # ignored: fixed price table by type
     aspects: List[str] = Field(default_factory=list)
     software: List[str] = Field(default_factory=list, max_length=5)
     duration: str = Field("", max_length=30)
@@ -408,12 +374,27 @@ KINDS = ["hook", "problem", "solution", "features", "cta"]
 
 async def _clean(body: ProductIn, member: dict) -> dict:
     is_admin = member["role"] == "admin"
-    if body.type not in (TYPES if is_admin else ["template", "pack", "plugin"]):
-        raise HTTPException(403, "Tipo de item não permitido")
+    if body.type not in TYPES:
+        raise HTTPException(400, "Tipo de modelo inválido")
     pv = body.preview.model_dump()
+    if body.type == "text":
+        pv["mockup"] = "type"
+        pv["style"] = pv.get("style") if pv.get("style") in STYLES else "kinetic"
+    elif body.type == "data":
+        pv["mockup"] = "chart"
+        ch = pv.get("chart") or {"kind": "bars", "values": [20, 35, 50, 80], "labels": [], "prefix": "", "suffix": ""}
+        if ch["kind"] not in CHARTS:
+            ch["kind"] = "bars"
+        if not ch["values"]:
+            ch["values"] = [20, 35, 50, 80]
+        pv["chart"] = ch
+    elif body.type == "mockup":
+        pv["mockup"] = "device"
+        pv["device"] = pv.get("device") if pv.get("device") in DEVICES else "phone"
+        pv["angle"] = pv.get("angle") if pv.get("angle") in ANGLES else "tilt"
     if pv["variant"] not in VARIANTS:
         pv["variant"] = "saas"
-    if pv["mockup"] not in MOCKUPS:
+    if pv["mockup"] not in MOCKUPS or (body.type == "template" and pv["mockup"] in ("type", "chart", "device") and pv["mockup"] != "type"):
         pv["mockup"] = "dashboard"
     for k, v in pv["palette"].items():
         if not HEX.match(v or ""):
@@ -433,16 +414,11 @@ async def _clean(body: ProductIn, member: dict) -> dict:
         if fid and not await db.files.find_one({"id": fid, "kind": kind, "is_deleted": False, **scope}):
             raise HTTPException(400, "Mídia de prévia inválida")
     pack_ids = []
-    if body.type == "pack" and body.pack_item_ids:
-        q = {"id": {"$in": body.pack_item_ids}, "type": "template"}
-        if not is_admin:
-            q["owner_id"] = member["user_id"]
-        pack_ids = [x["id"] async for x in db.products.find(q, {"id": 1})]
     doc = {"type": body.type, "title": body.title.strip(), "subtitle": body.subtitle.strip(),
            "description": body.description.strip(), "category": body.category.strip(),
-           "tags": [t.strip()[:30] for t in body.tags if t.strip()], "price_cents": body.price_cents,
-           "aspects": [a for a in body.aspects if a in ("16:9", "9:16", "1:1", "4:5")],
-           "software": [s[:30] for s in body.software], "duration": body.duration, "resolution": body.resolution,
+           "tags": [t.strip()[:30] for t in body.tags if t.strip()], "price_cents": V2.PRICES[body.type],
+           "aspects": [a for a in body.aspects if a in V2.ASPECTS] or V2.ASPECTS, "tips": V2.tips_for(body.type, body.category.strip()),
+           "software": ["Mercado Estúdio"], "duration": "0:15", "resolution": "1080p",
            "includes": [i[:100] for i in body.includes if i.strip()], "preview": pv, "files": files,
            "preview_video_id": body.preview_video_id, "cover_id": body.cover_id, "pack_item_ids": pack_ids,
            "updated_at": now_iso()}
@@ -473,9 +449,9 @@ async def creator_create(body: ProductIn, member=Depends(require_role("admin", "
     doc.update({"id": str(uuid.uuid4()), "slug": await _unique_slug(body.title),
                 "owner_id": member["user_id"], "owner_name": member.get("name") or "Criador",
                 "status": "approved" if is_admin else "pending", "sales": 0, "downloads": 0, "rating": 5.0,
-                "kit": "template" if body.type == "template" else body.type, "created_at": now_iso(),
+                "kit": body.type, "created_at": now_iso(),
                 "featured": doc.get("featured", False),
-                "included_in_subscription": doc.get("included_in_subscription", body.type != "tool")})
+                "included_in_subscription": True})
     await db.products.insert_one(doc.copy())
     return doc
 
@@ -540,7 +516,15 @@ async def admin_stats(_=Depends(admin_dep)):
             "pending_review": await db.products.count_documents({"status": "pending"}),
             "pending_applications": await db.creator_applications.count_documents({"status": "pending"}),
             "products": await db.products.count_documents({"status": "approved"}),
-            "users": await db.users.count_documents(IN_ENV), "pending_payout_cents": pending_payout}
+            "users": await db.users.count_documents(IN_ENV), "pending_payout_cents": pending_payout,
+            "by_type": [{"type": r["_id"], "sales": r["n"], "revenue_cents": r["s"]} async for r in db.purchases.aggregate(
+                [{"$match": {"type": {"$in": TYPES}}},
+                 {"$group": {"_id": "$type", "n": {"$sum": 1}, "s": {"$sum": "$price_cents"}}}])],
+            "by_plan": [{"plan": r["_id"], "sales": r["n"], "revenue_cents": r["s"],
+                         "active": r["active"]} async for r in db.payment_transactions.aggregate(
+                [{"$match": {**paid, "lookup_key": {"$in": [*payments.PLAN_KEYS, "mm_premium_upgrade"]}}},
+                 {"$group": {"_id": "$lookup_key", "n": {"$sum": 1}, "s": {"$sum": "$amount_cents"},
+                             "active": {"$sum": {"$cond": [{"$in": ["$subscription_status", ["active", "trialing"]]}, 1, 0]}}}}])]}
 
 
 @api.get("/admin/products")
@@ -652,6 +636,8 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(admin_dep))
 app.include_router(api)
 app.include_router(payments.router)
 app.include_router(ai.router)
+app.include_router(studio.router)
+app.include_router(prompt.router)
 app.include_router(clerk_router)
 
 app.add_middleware(
@@ -670,6 +656,7 @@ async def startup():
     try:
         await seed_catalog()
         await upgrade_house_previews()
+        await migrate_catalog_v2()
     except Exception as e:
         logger.error("seed failed: %s", e)
     await payments.sync_catalog_on_startup()

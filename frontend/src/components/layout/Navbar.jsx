@@ -2,16 +2,17 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { Show, UserButton } from "@clerk/react";
 import { motion } from "framer-motion";
-import { Menu, Search, ShoppingBag, Sparkles, Zap } from "lucide-react";
+import { Menu, Search, Sparkles, Zap } from "lucide-react";
 import { Sheet, SheetContent, SheetTrigger, SheetTitle } from "@/components/ui/sheet";
 import { useApp } from "@/context/AppContext";
 
 const LINKS = [
   { to: "/explorar", label: "Explorar" },
-  { to: "/packs", label: "Packs" },
-  { to: "/ferramentas", label: "Ferramentas" },
-  { to: "/roteiro-ia", label: "Roteiro IA" },
-  { to: "/precos", label: "Preços" },
+  { to: "/motion-de-texto", label: "Texto" },
+  { to: "/numeros-e-graficos", label: "Gráficos" },
+  { to: "/mockups", label: "Mockups" },
+  { to: "/mercado-prompt", label: "Mercado Prompt" },
+  { to: "/precos", label: "Planos" },
 ];
 
 export function Logo() {
@@ -26,7 +27,7 @@ export function Logo() {
 }
 
 export default function Navbar() {
-  const { cart, me } = useApp();
+  const { me } = useApp();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [scrolled, setScrolled] = useState(false);
@@ -45,43 +46,34 @@ export default function Navbar() {
   };
 
   const roleLinks = [
-    { to: "/biblioteca", label: "Biblioteca", show: !!me },
+    { to: "/estudio", label: "Meus vídeos", show: !!me },
     { to: "/criador", label: "Criador", show: !!me },
     { to: "/admin", label: "Admin", show: me?.role === "admin" },
   ].filter((l) => l.show);
 
   const linkCls = ({ isActive }) =>
-    `px-3 py-2 rounded-lg text-sm font-medium transition-colors ${isActive ? "text-[#D7FF2F]" : "text-[#A7A9B8] hover:text-white"}`;
+    `px-2.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${isActive ? "text-[#D7FF2F]" : "text-[#A7A9B8] hover:text-white"}`;
 
   return (
     <motion.header data-testid="navbar" className={`sticky top-0 z-50 border-b transition-colors ${scrolled ? "bg-[#07070A]/90 backdrop-blur-xl border-[#24243A]" : "bg-[#07070A] border-transparent"}`}>
       <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-4 transition-[height] ${scrolled ? "h-14" : "h-16"}`}>
         <Logo />
-        <nav className="hidden lg:flex items-center gap-1 ml-4">
+        <nav className="hidden xl:flex items-center gap-0.5 ml-2">
           {LINKS.map((l) => (
             <NavLink key={l.to} to={l.to} className={linkCls} data-testid={`nav-${l.to.slice(1)}-link`}>
-              {l.label === "Roteiro IA" ? <span className="inline-flex items-center gap-1"><Sparkles size={14} /> {l.label}</span> : l.label}
+              {l.label === "Mercado Prompt" ? <span className="inline-flex items-center gap-1"><Sparkles size={14} /> {l.label}</span> : l.label}
             </NavLink>
           ))}
         </nav>
-        <form onSubmit={search} className="hidden xl:flex flex-1 min-w-[180px] max-w-sm ml-auto relative">
+        <form onSubmit={search} className="hidden 2xl:flex flex-1 min-w-[180px] max-w-xs ml-auto relative">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A7A9B8]" />
-          <input data-testid="global-search-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar templates, packs, scripts..."
+          <input data-testid="global-search-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar modelos..."
             className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#11111A] border border-[#24243A] text-sm placeholder:text-[#6B6D80] focus:outline-none focus:ring-2 focus:ring-[#D7FF2F]/60" />
         </form>
-        <div className="flex items-center gap-2 ml-auto xl:ml-0">
+        <div className="flex items-center gap-2 ml-auto 2xl:ml-0">
           {roleLinks.map((l) => (
-            <NavLink key={l.to} to={l.to} className={(a) => `hidden lg:inline-flex ${linkCls(a)}`} data-testid={`nav-${l.to.slice(1)}-link`}>{l.label}</NavLink>
+            <NavLink key={l.to} to={l.to} className={(a) => `hidden xl:inline-flex whitespace-nowrap ${linkCls(a)}`} data-testid={`nav-${l.to.slice(1)}-link`}>{l.label}</NavLink>
           ))}
-          <Link to="/carrinho" data-testid="nav-cart-button" className="relative grid place-items-center h-10 w-10 rounded-xl bg-[#11111A] border border-[#24243A] hover:border-[#D7FF2F]/60 transition-colors">
-            <ShoppingBag size={18} />
-            {cart.length > 0 && (
-              <motion.span key={cart.length} initial={{ scale: 0 }} animate={{ scale: 1 }} data-testid="nav-cart-count"
-                className="absolute -top-1.5 -right-1.5 h-5 min-w-5 px-1 rounded-full bg-[#FF5A1F] text-[11px] font-bold grid place-items-center text-white">
-                {cart.length}
-              </motion.span>
-            )}
-          </Link>
           <Show when="signed-out">
             <Link to="/sign-in" data-testid="nav-sign-in-button" className="hidden sm:inline-flex h-10 items-center px-4 rounded-xl text-sm font-medium border border-[#24243A] hover:bg-white/5">Entrar</Link>
             <Link to="/precos" data-testid="nav-subscribe-button" className="btn-lift hidden sm:inline-flex h-10 items-center px-4 rounded-xl text-sm font-semibold bg-[#D7FF2F] text-[#0B0B10] glow-lime">Assinar</Link>
@@ -94,7 +86,7 @@ export default function Navbar() {
           </Show>
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
-              <button data-testid="nav-mobile-menu-button" className="lg:hidden grid place-items-center h-10 w-10 rounded-xl bg-[#11111A] border border-[#24243A]"><Menu size={18} /></button>
+              <button data-testid="nav-mobile-menu-button" className="xl:hidden grid place-items-center h-10 w-10 rounded-xl bg-[#11111A] border border-[#24243A]"><Menu size={18} /></button>
             </SheetTrigger>
             <SheetContent side="right" className="bg-[#0B0B10] border-[#24243A] w-[300px]">
               <SheetTitle className="sr-only">Menu</SheetTitle>

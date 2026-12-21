@@ -1,23 +1,63 @@
-# mercadomotion.ai — Plan (MVP → V1 concluída + próximos passos)
+# mercadomotion.ai — Plan (MVP → V2 “Mercado Estúdio + Mercado Prompt” + V2.1 Qualidade Criativa)
 
 ## 1) Objectives
-- Entregar um marketplace “premium/imersivo” (Motionvid/AutoAE/Envato vibes) para vender **templates de motion narrativo**, **packs avulsos** e **assinatura** (mensal/anual) que libera downloads.
-- Suportar **criadores** (submissão + aprovação/admin + vendas) com comissão **70%** e **repasse manual** (por enquanto).
-- Vender também **ferramentas premium**:
-  - (a) **acesso a ferramentas externas** (entrega pós-pagamento/instruções na Biblioteca),
-  - (b) **plugins/scripts para download**,
-  - (c) **gerador de roteiro com IA** no site (streaming), com seletor de modelo.
-- Integrar e validar end-to-end:
-  - **Clerk (email + Google) + roles** (buyer/creator/admin),
-  - **Stripe Checkout + webhook** (one-off + subscription),
-  - **Object Storage** para uploads e downloads protegidos,
-  - **LLM** para roteiros (ChatGPT/Gemini/Claude).
 
-**Status atual:**
-- **Phase 1 concluída** (POC green).
-- **Phase 2 concluída** (V1 app completa) e **testada** pelo `testing_agent_v3` (iteration 1) com fluxos core passando.
-- Correções pós-teste aplicadas: preview/title fallback no form de criador, “apply to template” no AI Script navega corretamente, previews distintos para plugins/tools (preview_v=2), arquivamento de `TEST_` products, navbar/search “squish” corrigido.
-- Observação: **Stripe Managed Payments indisponível por região**, mas **Stripe Checkout padrão funciona** (modo de teste e arquitetura pronta para produção).
+### Produto (V2)
+- Transformar o site em um **marketplace de vídeos prontos de 15 segundos** (sem áudio nesta fase), onde o usuário:
+  - explora modelos com **prévia imersiva**;
+  - clica em **“Editar”** e vai para o **Mercado Estúdio** (login obrigatório);
+  - edita texto/cor/formato (e imagem de tela em mockups);
+  - **paga só na hora de baixar** ou usa assinatura;
+  - baixa um arquivo **MP4 1080p (ou WebM quando MP4 não suportar)** gerado no navegador em ~15–30s;
+  - mantém o modelo **liberado para sempre** após compra avulsa (edições/exports ilimitados para o usuário).
+
+### Qualidade Criativa (V2.1 — Gate de Aceitação)
+- Elevar **todos os templates** para nível **premium/profissional/poderoso** (retention-first), corrigindo o problema reportado:
+  - textos pequenos → **hierarquia tipográfica maior e mais agressiva**;
+  - ícones com falha → **ícones vetoriais desenhados no canvas** (sem dependência de assets quebráveis);
+  - motion “estático/horrível” → **mais movimento + transições + microanimações**;
+  - imagens distorcidas → **layout aspect-safe** + **cover-crop** (sem esticar).
+- Garantir consistência visual em **9:16 / 1:1 / 16:9**.
+- O motor de preview/render/export deve continuar único (catálogo, Estúdio e export).
+
+### Monetização (V2)
+- **Catálogo sem preços** (home/catálogo/página do modelo não mostram preço).
+- Preço aparece apenas no **fechamento de download**:
+  - Template narrativo / números e gráficos: **R$ 0,99**
+  - Motion de texto: **R$ 1,50**
+  - Mockup: **R$ 1,99**
+- Assinaturas:
+  - **Plano Mensal (mm_mensal): R$ 19,90/mês** — cobre template/text/data; Mercado Prompt com **20 gerações/mês**; mockups continuam avulsos.
+  - **Plano Premium (mm_premium): R$ 29,90/mês** — cobre também mockups; Mercado Prompt **ilimitado**.
+  - **Upgrade Mensal → Premium** cobrando **diferença proporcional**.
+- Remoções/retiradas (V2): **packs, plugins/scripts, ferramentas externas e carrinho**.
+
+### Marketplace e Operação
+- Criadores continuam podendo vender, com **tabela de preço fixa por tipo** e **70%** de comissão (repasse manual).
+- Admin com aprovação e visões de vendas, agora com **breakdown por tipo de modelo** e **por plano**.
+
+### IA (V2)
+- **Mercado Prompt** substitui o “Roteiro com IA”:
+  - Gera um **prompt pronto para o Estúdio**: 5 cenas (15s), paleta sugerida, formato e slugs recomendados.
+  - Modelos disponíveis: **ChatGPT, Gemini Flash, Gemini Pro, Claude**.
+  - Exclusivo para assinantes (Mensal: 20/mês; Premium: ilimitado).
+  - Histórico salvo por conta.
+
+**Status atual (após rebuild V2 + início V2.1):**
+- ✅ Catálogo V2 migrado/ajustado para 15s + dicas.
+- ✅ Preço por tabela aplicado **server-side** e preços removidos do catálogo público.
+- ✅ Planos novos (19,90 / 29,90) + legacy “mm_unlimited” aposentado.
+- ✅ Checkout de item por vídeo + upgrade proration.
+- ✅ Mercado Estúdio com watermark, autosave, export gate, “Meus vídeos”.
+- ✅ Mercado Prompt com quota e histórico.
+- ✅ Export MP4 1080p verificado no Chromium (fallback WebM quando necessário).
+- 🟡 **V2.1 — Qualidade Criativa (em andamento):** motor canvas refeito para elevar qualidade visual (tipografia/ícones/motion/aspect-safe). Evidência: screenshots do catálogo (templates + números & gráficos) e Estúdio 9:16 verificados.
+- 🟡 **Fase atual: TESTING/HARDENING** — precisa rodar `testing_agent_v3` no estado V2.1 (funcional + visual) e corrigir tudo.
+
+Observação (pagamentos):
+- **Stripe Managed Payments** segue indisponível por região; **Stripe Checkout padrão** funciona (modo de teste).
+
+---
 
 ## 2) Implementation Steps
 
@@ -29,111 +69,191 @@ User stories:
 2. Como usuário, quero validar o status do pagamento por `session_id` e ver “paid/pending/failed”.
 3. Como admin, quero confirmar que webhooks do Stripe atualizam o estado (ex.: subscription status).
 4. Como usuário, quero subir um arquivo (zip/mp4/png) e conseguir baixá-lo de volta via backend.
-5. Como usuário, quero gerar um roteiro via IA com streaming e salvar histórico.
+5. Como usuário, quero gerar texto via IA e salvar histórico.
 
 Steps:
-- Websearch rápida: melhores práticas Stripe Checkout + webhook idempotente; catálogo com `lookup_key`; tax config para digital goods; limites upload.
-- Criar `backend/test_core.py` que:
-  - (Stripe) cria sessão de checkout para um `lookup_key` do CATALOG e valida resposta.
-  - (Storage) faz `put_object`/`get_object` com um payload pequeno e valida roundtrip.
-  - (LLM) faz 1 chamada streaming curta e valida recepção de deltas.
-- Implementar no backend o mínimo necessário para o teste:
-  - `payments.py` (CATALOG BRL, subscription + packs; webhook `/api/stripe/webhook`; status route).
-  - `storage.py` + rotas de upload/download mínimas.
-  - `ai.py` (SSE/streaming) com persistência simples em Mongo.
-- Rodar `python backend/test_core.py` até ficar 100% green (sem seguir adiante com core quebrado).
+- Criar e rodar `backend/test_core.py` validando Stripe + storage + LLM.
 
 **Status:** ✅ Concluída (POC green para Stripe checkout/subscription, storage e LLM).
 
-### Phase 2 — V1 App Development (MVP)
-**Goal:** app navegável e “premium” com catálogo, preview, checkout, biblioteca e painéis básicos.
+---
 
-User stories:
-1. Como visitante, quero ver uma home “dopaminérgica” com sections claras e CTA para explorar templates.
-2. Como usuário, quero navegar categorias, abrir um template e ver preview imersivo (mockups/kinetic text) + amostra em vídeo/preview.
-3. Como usuário, quero assinar (mensal/anual) e, após pago, baixar templates liberados.
-4. Como usuário, quero comprar um pack avulso/tool e acessar somente o que comprei.
-5. Como criador, quero submeter um template (metadados + uploads) e acompanhar aprovação e vendas.
+### Phase 2 — V1 App Development (Marketplace original)
+**Goal:** marketplace com catálogo + checkout + biblioteca + criadores/admin.
 
-Scope (V1 entregue):
-- Frontend (React):
-  - Landing page premium + catálogo (Explorar/Packs/Ferramentas) + página de produto com preview (MotionPreview).
-  - Pricing (assinatura) + checkout redirect + páginas de sucesso/cancelamento.
-  - Biblioteca do usuário (downloads/acessos disponíveis) + histórico/itens adquiridos.
-  - Auth UI com Clerk (sign-in/sign-up) + header com estado de usuário.
-  - Criador: submissão com formulário, live preview e upload.
-  - Admin: painel (stats, aprovação, produtos, vendas, criadores, usuários).
-- Backend (FastAPI + Mongo):
-  - Modelagem para products/templates/packs/tools, purchases, subscriptions, files, creator requests/submissions.
-  - Regras de acesso server-side: download permitido se (assinatura ativa cobre templates elegíveis) OU (purchase do item) OU (admin/owner).
-  - Stripe: assinaturas via `lookup_key` (mm_mensal, mm_anual); one-off para packs/tools; webhook idempotente.
-  - Storage: upload e download protegido.
-  - IA: geração de roteiro com streaming, seletor de modelo (ChatGPT/Gemini/Claude) e histórico.
+**Status:** ✅ Concluída (V1 existiu e foi testada).
+**Nota:** V1 foi **substituída** pelo produto V2 (“Mercado Estúdio + Mercado Prompt”).
 
-Testing:
-- Executar 1 rodada do testing agent (E2E: navegação, login, checkout sandbox, upload, download, IA).
-- Corrigir issues e rerodar se necessário.
+---
 
-**Status:** ✅ Concluída e validada pelo `testing_agent_v3` (iteration 1 passou nos fluxos core).
+### Phase 3 — V2 Rebuild: “Mercado Estúdio + Mercado Prompt” (MVP aprovado)
+**Goal:** implementar o novo modelo de produto/pagamento/editoração descrito no plano aprovado.
 
-**Fixes pós-teste (aplicados):**
-- Creator ProductForm: fallback de título/cenas para manter live preview consistente.
-- AI Script: botão “Aplicar no template” navega para o primeiro template quando nenhum foi escolhido.
-- Previews para plugins/tools: arte distinta (preview_v=2) + upgrade one-time.
-- Produtos `TEST_`: arquivados (sem hard delete).
-- Navbar: evitar “squish” do search em larguras menores (ajustes de breakpoints/layout).
+#### Entregas V2 (implementadas)
+1. **Catálogo sem preços**
+   - `public_product()` remove `price_cents` no backend.
+   - Home/Explore/ProductPage não exibem preço.
+   - Tipos suportados: `template`, `text`, `data`, `mockup`.
+   - Todos com **15s** e **Dicas da mercadomotion** (when/hook/format/retention).
+   - Seed/migração: templates antigos ajustados para 15s e novos modelos adicionados:
+     - +12 motion de texto
+     - +11 números & gráficos
+     - +11 mockups (várias perspectivas/dispositivos, com mercadomotion.ai em exemplos)
+   - Packs/plugins/tools: **arquivados (soft)**.
 
-### Phase 3 — Features Expansion (Creators/Admin + Qualidade)
-User stories:
-1. Como admin, quero aprovar/rejeitar templates com feedback e publicar no catálogo.
-2. Como admin, quero ver vendas, transações e status de assinaturas.
-3. Como criador, quero ver ganhos (70%) e extrato por período.
-4. Como usuário, quero gerenciar assinatura (portal do Stripe) e ver status atual.
-5. Como usuário, quero gerar roteiros por “estilo” (SaaS, UGC, ads) e salvar versões.
+2. **Tabela de preço fixa (server-side)**
+   - Preço definido exclusivamente por `type` (R$0,99 / R$1,50 / R$1,99).
+   - Criador escolhe tipo; preço é aplicado automaticamente.
 
-Steps (atualizados):
-- (Já feito) Roles (admin/creator/member) e enforcement server-side.
-- (Já feito) Painel admin (Users + roles, queue de aprovação, editor/arquivar produtos, sales dashboard).
-- (Já feito) Painel creator (submissões, uploads, vendas/earnings básicos).
-- (Próximo) **Stripe Billing Portal** para gerenciar/cancelar/renovar assinatura.
-- (Próximo) Melhorias IA:
-  - presets de prompt por categoria,
-  - versões por template,
-  - limites/quota e UX mais clara.
-- (Próximo) Marketplace de criadores:
-  - termos/licença e aceite no onboarding,
-  - validação de pacote (estrutura/arquivos obrigatórios) antes de enviar,
-  - auditoria simples (eventos de publish/unpublish).
+3. **Planos e pagamentos (Stripe)**
+   - Planos:
+     - `mm_mensal` (R$19,90/mês)
+     - `mm_premium` (R$29,90/mês)
+   - `POST /api/payments/checkout` para assinatura com `next` de retorno.
+   - `POST /api/payments/checkout-item` para liberar 1 vídeo (sem carrinho).
+   - `POST /api/payments/upgrade` para Mensal → Premium usando `stripe.Subscription.modify` com proration (`always_invoice`).
+   - Webhook idempotente mantém status.
+   - **Preço legado** (`mm_unlimited`) aposentado.
 
-### Phase 4 — Polish & Hardening
-User stories:
-1. Como usuário, quero busca rápida e filtros (duração, formato, categoria, “SaaS motion”).
-2. Como usuário, quero previews mais rápidos (cache, skeletons, lazy loading).
-3. Como admin, quero auditoria simples (eventos: publish/unpublish, payouts manuais).
-4. Como criador, quero checklist de qualidade e validação de arquivos antes do envio.
-5. Como usuário, quero UX impecável em mobile.
+4. **Mercado Estúdio (login obrigatório)**
+   - Backend `studio.py`:
+     - entitlements (plan/owned/owner/admin)
+     - autosave de projeto (Mongo: `projects`)
+     - upload de imagem privada (screen) + endpoint `/studio/media/{file_id}`
+     - gate de export `/studio/{product_id}/export` (libera sem watermark)
+     - listagem `/studio/videos` (“Meus vídeos”)
+   - Frontend `Studio.jsx`:
+     - editor lateral (texto, cores, formato)
+     - imagem em mockup (upload) quando aplicável
+     - watermark suave no preview
+     - painel de checkout no download (mostra preço pela primeira vez + opções de plano)
+     - export em **MP4 1080p** (fallback WebM) com progresso
 
-Steps (atualizados):
-- Performance: caching/paginação, lazy loading, thumbnails, melhorias do MotionPreview, fallbacks de reduced-motion.
-- Upload hardening: limites de tamanho, tipos permitidos, checksum, varredura básica/antivírus (se aplicável).
-- Observabilidade: logs e alarmes para webhook Stripe, falhas de download/storage, erros de IA.
-- Seed vs produção:
-  - manter itens “house” claramente como catálogo inicial (não apresentar como criadores reais),
-  - evitar “mock data” em produção sem sinalização.
-- Testing final: regressão completa + multi-roles + permissões e downloads.
+5. **Mercado Prompt**
+   - Backend `prompt.py`:
+     - quota Mensal: 20/mês; Premium/Admin: ilimitado
+     - `/prompt/generate` (JSON com 5 cenas, paleta, formato, recommended slugs)
+     - `/prompt/apply` aplica por roteiro ou prompt salvo
+     - histórico `/prompt/history` + soft delete
+   - Frontend `MercadoPrompt.jsx`:
+     - para assinantes: formulário + geração + enviar para Estúdio (`/estudio/:slug?prompt=...`)
+     - para não assinantes: exemplo + CTA de upgrade
+
+6. **Motor de preview/export (canvas) — base V2**
+   - `engine.js` render frame-by-frame para:
+     - previews do catálogo
+     - preview do Estúdio com watermark
+     - export MP4/WebM via `MediaRecorder`
+   - **Export MP4 verificado** em Chromium no preview.
+
+7. **UI/IA/redirects e limpeza V2**
+   - Navbar/Footer/rotas atualizadas: Templates/Text/Gráficos/Mockups/Mercado Prompt/Planos.
+   - Páginas removidas do fluxo: Cart, Library, AIScript (mantidos redirects).
+   - Product page com tips + CTA “Editar no Estúdio” (login via Clerk).
+   - Admin: adicionados breakdowns **por tipo** e **por plano**.
+
+**Status:** ✅ Implementação concluída. 🟡 Em testes.
+
+---
+
+### Phase 3.1 — V2.1 Creative Quality Upgrade (Reaberto por rejeição do usuário)
+**Goal:** corrigir qualidade visual dos vídeos/templates para nível premium e eliminar falhas de ícones/distorção, sem quebrar o pipeline (preview → Estúdio → export).
+
+#### Entregas V2.1 (em progresso)
+1. **Reescrita do motor de motion (arquivo crítico)**
+   - Arquivo: `frontend/src/components/motion/engine.js`
+   - Trocas principais:
+     - **Tipografia cinética** (word-by-word reveals, hierarquia forte, hooks mais agressivos, underline/marker highlight).
+     - **Ícones vetoriais desenhados no canvas** (evita assets quebrados e falhas intermitentes).
+     - **Mockups/UI animados** (browser/dashboard/phone/product/social) com cards/notificações flutuantes.
+     - **Animações de dados**: count-ups, barras/linhas/rings/progress com easing.
+     - **Motion premium**: camera drift, partículas, grain, transições entre cenas.
+     - **Aspect-safe layout** para 9:16/1:1/16:9 e **cover-crop** para imagens (sem distorção).
+
+2. **Ajustes pós-review**
+   - **Mockup text scale up** (texto maior dentro de mockups).
+   - **Karaokê/spacing**: correção de overlap/centralização ao usar tracking/spacing.
+   - **Charts em 16:9**: caixa/área do gráfico ajustada para evitar clipping no topo/direita.
+
+3. **Validação visual inicial (smoke)**
+   - Screenshots verificados:
+     - Catálogo geral (`/templates`) — qualidade e legibilidade melhoradas.
+     - Categoria Números & Gráficos (`/numeros-e-graficos`) — motion/data mais legíveis.
+     - Estúdio (9:16) — preview com tipografia maior e mockup consistente.
+
+**Status:** ✅ COMPLETED — testing_agent iteration_2 (backend 97% / frontend 93%, sem bugs críticos) + correções: marca d'água só para não liberados e mais sutil, bullets sem quebra, outdoor sem sobreposição, layout 9:16 sem vazio, rotas /meus-videos e /planos, admin sem tipo legado.
+
+---
+
+### Phase 4 — Testing, Hardening & Launch Readiness (V2 + V2.1)
+**Goal:** garantir que V2 está correta, segura e pronta para operação, incluindo o novo padrão premium de criativos.
+
+Testing (obrigatório agora):
+1. Rodar `testing_agent_v3` com user stories V2 **+ checklist visual V2.1**:
+   - navegação (sem preço)
+   - login obrigatório ao abrir Estúdio
+   - Estúdio: editar texto/cor/formato, watermark
+   - preview e export: validar **tipografia grande**, **motion**, **ícones OK**, **sem distorção**
+   - checkout item (1 vídeo) → retorno → export sem watermark
+   - assinatura Mensal e Premium → export sem pagamento avulso (quando coberto)
+   - mockups: Mensal não cobre → oferece compra avulsa / upgrade
+   - Mercado Prompt: bloqueio para não assinante; Mensal com quota; Premium ilimitado
+   - upgrade Mensal → Premium com cobrança proporcional
+   - criador: submissão com tipo e preço automático; admin aprova
+   - admin: stats por tipo/plano
+2. Exportar e inspecionar (manual + automática quando possível) ao menos **1 MP4 por categoria**:
+   - Template narrativo
+   - Text motion
+   - Números & gráficos
+   - Mockup
+   Verificar: legibilidade (mobile-first), motion, ícones, ausência de clipping, ausência de distorção, duração ~15s, 1080p.
+3. Corrigir issues e rerodar até passar.
+
+Hardening:
+- Revisar permissões server-side (entitlement/export gate) e evitar vazamentos.
+- Garantir **soft delete** em todas operações sensíveis.
+- Ajustar logs e mensagens em pt-BR (Clerk, Stripe flows).
+- Performance:
+  - limitar FPS/carga no catálogo e lazy rendering;
+  - garantir que o engine degrade bem (preview leve) sem perder qualidade no export.
+
+**Status:** ✅ COMPLETED (iteration_2 + fixes verificados por screenshot). Pendente para produção: validar export 30fps em Chrome real.
+
+---
 
 ## 3) Next Actions
-1. **Stripe Billing Portal** (gerenciar assinatura) + UX de status na Biblioteca/Conta.
-2. **Localização pt-BR do Clerk** (UI strings e consistência de idioma).
-3. **Google Drive import** (usar connection_id `789fb61c-af41-48bb-bb06-c3787366d6c6`) para:
-   - importar assets do criador (zips/mp4/thumbs) direto do Drive,
-   - evitar re-upload local e simplificar fluxo.
-4. **Stripe Connect** para payouts (automatizar repasses; hoje é manual).
-5. **Reviews/ratings** e “quality signals” (para marketplace de criadores).
+1. ✅ (Feito) Implementar V2 completo (catálogo 15s + Estúdio + Prompt + pagamentos).
+2. ✅/🟡 (Em progresso) Subir qualidade criativa com engine V2.1 (tipografia/ícones/motion/aspect-safe) e ajustes finos.
+3. **AGORA:** Rodar `testing_agent_v3` no estado atual (V2.1) e corrigir tudo que aparecer (funcional + visual).
+4. Export checklist (antes de marcar “done”): gerar MP4/WebM representativos por categoria e inspecionar:
+   - texto grande e hierarquia
+   - animações/ícones
+   - sem distorção/clipping
+   - 9:16/1:1/16:9 OK
+5. Atualizar `plan.md`/status para **COMPLETED** somente após:
+   - `testing_agent_v3` passar
+   - exports e revisões visuais OK
+6. (Pós-core concluído) Integrações futuras / sugestões:
+   - Google Drive import (para criadores e/ou upload de assets)
+   - Stripe Connect (payout automatizado)
+   - pt-BR total do Clerk
+
+---
 
 ## 4) Success Criteria
-- POC: Stripe checkout + webhook + status funcionando; storage upload/download OK; IA streaming OK. ✅
-- V1: usuário consegue (a) explorar catálogo + previews, (b) assinar/comprar, (c) ver pagamento confirmado, (d) baixar conforme regra de acesso. ✅ (test agent iteration 1)
-- Creator/admin: submissão → aprovação → publicação; tracking de vendas/comissão. ✅ (V1 básico)
-- Zero vazamento de acesso: downloads bloqueados sem assinatura ativa ou purchase. ✅ (validado nos fluxos core)
-- Transparência de pagamentos: **Managed Payments indisponível por região**; **Stripe Checkout padrão** é o caminho suportado. ✅
+- POC: Stripe checkout + webhook + status funcionando; storage upload/download OK; IA OK. ✅
+- V2 Marketplace: home/catálogo/página do modelo sem preço; previews funcionando e rápidos. ✅
+- V2 Estúdio: login obrigatório, edição (texto/cor/formato/imagem), watermark, autosave, export gate. ✅
+- V2 Export: download **MP4 1080p (ou WebM)** gerado no navegador em ~15–30s. ✅ (MP4 verificado)
+- V2 Pagamento: compra avulsa libera modelo para sempre; assinaturas cobrem tipos corretos; upgrade proration. ✅ (precisa revalidar e2e com testing agent)
+- V2 IA: Mercado Prompt (quota Mensal 20/mês; Premium ilimitado) + apply no Estúdio. ✅
+- **V2.1 Qualidade Criativa (novo gate):**
+  - textos grandes e retention-first em todos os modelos
+  - ícones sem falhas (canvas vectors)
+  - motion premium (transições/microanimações/dados animados)
+  - zero distorção (aspect-safe + cover-crop)
+  - sem clipping em 16:9/1:1/9:16
+  - export mantendo fidelidade visual (preview ≈ export)
+  **Status:** 🟡 em validação (smoke visual OK; falta test pass completo)
+- Zero vazamento: sem export sem entitlement. ✅ (enforced server-side; precisa revalidar com testing agent)
+- Transparência: Managed Payments indisponível por região; Stripe Checkout padrão é o caminho. ✅

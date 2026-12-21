@@ -62,6 +62,25 @@ export default function Admin() {
           <div key={l} className={`${card} p-5`}><div className="text-xs text-[#A7A9B8]">{l}</div><div className="font-display text-2xl font-bold mt-1">{v}</div></div>
         ))}
       </div>
+      <div className="mt-4 grid md:grid-cols-2 gap-4">
+        <div className={`${card} p-5`} data-testid="admin-sales-by-type">
+          <div className="text-sm font-semibold mb-3">Vendas por tipo de modelo</div>
+          {(stats.by_type || []).length === 0 ? <p className="text-xs text-[#A7A9B8]">Nenhuma venda avulsa ainda.</p> : stats.by_type.map((r) => (
+            <div key={r.type} className="flex items-center justify-between text-sm py-1.5 border-b border-[#24243A] last:border-0">
+              <span>{TYPE_LABEL[r.type] || r.type}</span><span className="font-mono text-xs text-[#A7A9B8]">{r.sales} vendas • {brl(r.revenue_cents)}</span>
+            </div>
+          ))}
+        </div>
+        <div className={`${card} p-5`} data-testid="admin-sales-by-plan">
+          <div className="text-sm font-semibold mb-3">Vendas por plano</div>
+          {(stats.by_plan || []).length === 0 ? <p className="text-xs text-[#A7A9B8]">Nenhuma assinatura ainda.</p> : stats.by_plan.map((r) => (
+            <div key={r.plan} className="flex items-center justify-between text-sm py-1.5 border-b border-[#24243A] last:border-0">
+              <span>{{ mm_mensal: "Plano Mensal", mm_premium: "Plano Premium", mm_premium_upgrade: "Upgrades para Premium" }[r.plan] || r.plan}</span>
+              <span className="font-mono text-xs text-[#A7A9B8]">{r.sales} • {r.active} ativas • {brl(r.revenue_cents)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       <Tabs defaultValue="queue" className="mt-8">
         <TabsList className="bg-[#11111A] flex-wrap h-auto">

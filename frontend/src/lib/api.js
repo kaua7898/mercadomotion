@@ -25,23 +25,22 @@ export const errMsg = (e) => {
   return d || e?.message || "Algo deu errado";
 };
 
-export const TYPE_LABEL = { template: "Template", pack: "Pack", plugin: "Plugin/Script", tool: "Ferramenta" };
+export const TYPE_LABEL = { template: "Template", text: "Motion de texto", data: "Números & gráficos", mockup: "Mockup" };
+export const TYPE_ROUTES = [
+  { type: "template", to: "/templates", label: "Templates narrativos" },
+  { type: "text", to: "/motion-de-texto", label: "Motion de texto" },
+  { type: "data", to: "/numeros-e-graficos", label: "Números & gráficos" },
+  { type: "mockup", to: "/mockups", label: "Mockups" },
+];
+export const PLAN_NAME = { mm_mensal: "Plano Mensal", mm_premium: "Plano Premium", admin: "Admin" };
 
-export async function downloadBlob(authed, product) {
-  const res = await authed("get", `/products/${product.id}/download`, undefined, { responseType: "blob" });
-  const url = URL.createObjectURL(res.data);
+export function saveFile(blob, name) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${product.slug}-mercadomotion.zip`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-export async function blobErr(e) {
-  if (e?.response?.data instanceof Blob) {
-    try { return JSON.parse(await e.response.data.text()).detail || "Falha no download"; } catch { return "Falha no download"; }
-  }
-  return errMsg(e);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
 }

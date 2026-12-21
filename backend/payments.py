@@ -1,13 +1,14 @@
 import json
 import logging
 import os
+import uuid
+from contextlib import suppress
 from datetime import datetime, timezone
-from typing import List
 from urllib.parse import urlparse
 
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from db import db
@@ -22,19 +23,23 @@ CREATOR_SHARE = 0.70
 HOUSE_ID = "mercadomotion"
 
 CATALOG = [
-    {"emergent_product_id": "mm_unlimited", "name": "mercadomotion.ai Ilimitado", "tax_code": "txcd_10000000",
-     "prices": [
-         {"lookup_key": "mm_mensal", "amount": 5990, "currency": "brl", "interval": "month"},
-         {"lookup_key": "mm_anual", "amount": 47900, "currency": "brl", "interval": "year"},
-     ]},
+    {"emergent_product_id": "mm_plano_mensal", "name": "mercadomotion.ai Plano Mensal", "tax_code": "txcd_10000000",
+     "prices": [{"lookup_key": "mm_mensal", "amount": 1990, "currency": "brl", "interval": "month"}]},
+    {"emergent_product_id": "mm_plano_premium", "name": "mercadomotion.ai Plano Premium", "tax_code": "txcd_10000000",
+     "prices": [{"lookup_key": "mm_premium", "amount": 2990, "currency": "brl", "interval": "month"}]},
 ]
 CATALOG_IDS = {e["emergent_product_id"] for e in CATALOG}
+LEGACY_IDS = {"mm_unlimited"}
 PLAN_KEYS = [p["lookup_key"] for e in CATALOG for p in e["prices"]]
+PLAN_COVERS = {"mm_mensal": {"template", "text", "data"}, "mm_premium": {"template", "text", "data", "mockup"}}
+PROMPT_LIMIT = {"mm_mensal": 20, "mm_premium": None}
 PLANS_PUBLIC = [
-    {"lookup_key": "mm_mensal", "name": "Ilimitado Mensal", "amount": 5990, "interval": "month",
-     "per_month": 5990, "badge": None},
-    {"lookup_key": "mm_anual", "name": "Ilimitado Anual", "amount": 47900, "interval": "year",
-     "per_month": 3992, "badge": "Economize 33%"},
+    {"lookup_key": "mm_mensal", "name": "Plano Mensal", "amount": 1990, "interval": "month",
+     "features": ["Todos os templates narrativos", "Todos os motions de texto", "Todos os números e gráficos",
+                  "Mercado Estúdio completo", "Mercado Prompt: 20 gerações por mês", "Mockups por R$ 1,99 cada"]},
+    {"lookup_key": "mm_premium", "name": "Plano Premium", "amount": 2990, "interval": "month", "badge": "Mais completo",
+     "features": ["Tudo do Plano Mensal", "Todos os mockups liberados", "Mercado Prompt ilimitado",
+                  "Edição automática ilimitada", "Downloads ilimitados em 1080p"]},
 ]
 
 
@@ -59,8 +64,12 @@ def sync_catalog() -> None:
         for p in entry["prices"]:
             found = stripe.Price.list(lookup_keys=[p["lookup_key"]], active=True, limit=1).data
             if found and found[0].product != product.id:
-                logger.error("lookup_key %s held by another product", p["lookup_key"])
-                continue
+                owner = stripe.Product.retrieve(found[0].product)
+                if owner.metadata.get("emergent_product_id") not in LEGACY_IDS:
+                    logger.error("lookup_key %s held by another product", p["lookup_key"])
+                    continue
+                stripe.Price.modify(found[0].id, active=False)  # retire legacy plan price; key moves below
+                found = []
             if found and (found[0].unit_amount != p["amount"] or found[0].currency != p["currency"]):
                 stripe.Price.modify(found[0].id, active=False)
                 found = []
@@ -115,6 +124,11 @@ async def active_subscription(user_id: str):
         {"_id": 0}, sort=[("created_at", -1)])
 
 
+async def plan_of(user_id: str):
+    sub = await active_subscription(user_id)
+    return sub["lookup_key"] if sub else None
+
+
 @router.get("/payments/plans")
 async def plans():
     return {"plans": PLANS_PUBLIC, "currency": "brl"}
@@ -123,6 +137,11 @@ async def plans():
 class CheckoutRequest(BaseModel):
     lookup_key: str
     origin_url: str
+    next: str = "/estudio"
+
+
+def _safe_next(n: str) -> str:
+    return n if isinstance(n, str) and n.startswith("/") and not n.startswith("//") and len(n) < 200 else "/estudio"
 
 
 @router.post("/payments/checkout")
@@ -142,7 +161,7 @@ async def checkout(req: CheckoutRequest, request: Request, member=Depends(curren
         line_items=[{"price": price.id, "quantity": 1}],
         mode="subscription",
         customer_email=member.get("email") or None,
-        success_url=f"{req.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
+        success_url=f"{req.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}&next={_safe_next(req.next)}",
         cancel_url=f"{req.origin_url}/payment/cancel",
         metadata={"user_id": member["user_id"], "lookup_key": req.lookup_key, "kind": "subscription"}))
     await db.payment_transactions.insert_one({
@@ -153,50 +172,88 @@ async def checkout(req: CheckoutRequest, request: Request, member=Depends(curren
     return {"checkout_url": session.url, "session_id": session.id}
 
 
-class CartCheckoutRequest(BaseModel):
-    product_ids: List[str] = Field(..., min_length=1, max_length=30)
+TAX_CODES = {"template": "txcd_10302000", "text": "txcd_10302000", "data": "txcd_10302000", "mockup": "txcd_10302000"}
+
+
+class ItemCheckoutRequest(BaseModel):
+    product_id: str
     origin_url: str
 
 
-TAX_CODES = {"template": "txcd_10302000", "pack": "txcd_10302000", "plugin": "txcd_10202000", "tool": "txcd_10103001"}
-
-
-@router.post("/payments/checkout-cart")
-async def checkout_cart(req: CartCheckoutRequest, request: Request, member=Depends(current_member)):
+@router.post("/payments/checkout-item")
+async def checkout_item(req: ItemCheckoutRequest, request: Request, member=Depends(current_member)):
+    from seed_v2 import PRICES
     _check_origin(req.origin_url, request)
-    ids = list(dict.fromkeys(req.product_ids))
-    products = await db.products.find({"id": {"$in": ids}, "status": "approved"}, {"_id": 0}).to_list(50)
-    if len(products) != len(ids):
-        raise HTTPException(400, "Algum item do carrinho não está mais disponível")
-    owned = {p["product_id"] async for p in db.purchases.find({"user_id": member["user_id"], "product_id": {"$in": ids}})}
-    products = [p for p in products if p["id"] not in owned and p.get("price_cents", 0) > 0]
-    if not products:
-        raise HTTPException(400, "Você já possui todos os itens do carrinho")
+    p = await db.products.find_one({"id": req.product_id, "status": "approved", "type": {"$in": list(PRICES)}}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Modelo não encontrado")
+    if await db.purchases.find_one({"user_id": member["user_id"], "product_id": p["id"]}):
+        raise HTTPException(409, "Você já tem este vídeo liberado")
+    price = PRICES[p["type"]]  # fixed table, never from the client
     stripe_ready()
-    line_items = [{"price_data": {"currency": "brl", "unit_amount": int(p["price_cents"]),
-                                  "product_data": {"name": p["title"][:120],
-                                                   "tax_code": TAX_CODES.get(p["type"], "txcd_10000000"),
-                                                   "metadata": {"mm_product_id": p["id"]}}},
-                   "quantity": 1} for p in products]
     session = await run_in_threadpool(create_session, dict(
-        line_items=line_items, mode="payment",
-        customer_email=member.get("email") or None,
-        success_url=f"{req.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}",
-        cancel_url=f"{req.origin_url}/payment/cancel",
-        metadata={"user_id": member["user_id"], "kind": "cart"}))
-    items = [{"product_id": p["id"], "title": p["title"], "type": p["type"], "price_cents": int(p["price_cents"]),
-              "owner_id": p.get("owner_id", HOUSE_ID)} for p in products]
+        line_items=[{"price_data": {"currency": "brl", "unit_amount": price,
+                                    "product_data": {"name": f"Vídeo 15s — {p['title']}"[:120],
+                                                     "tax_code": TAX_CODES.get(p["type"], "txcd_10000000"),
+                                                     "metadata": {"mm_product_id": p["id"]}}},
+                     "quantity": 1}],
+        mode="payment", customer_email=member.get("email") or None,
+        success_url=f"{req.origin_url}/payment/success?session_id={{CHECKOUT_SESSION_ID}}&next=/estudio/{p['slug']}",
+        cancel_url=f"{req.origin_url}/estudio/{p['slug']}",
+        metadata={"user_id": member["user_id"], "kind": "item"}))
+    items = [{"product_id": p["id"], "title": p["title"], "type": p["type"], "price_cents": price,
+              "owner_id": p.get("owner_id", HOUSE_ID)}]
     await db.payment_transactions.insert_one({
         "session_id": session.id, "user_id": member["user_id"], "user_email": member.get("email"),
-        "kind": "cart", "lookup_key": None, "items": items,
-        "amount_cents": sum(i["price_cents"] for i in items), "currency": "brl",
+        "kind": "item", "lookup_key": None, "items": items, "amount_cents": price, "currency": "brl",
         "status": "initiated", "payment_status": "pending", "created_at": now(), "updated_at": now()})
     return {"checkout_url": session.url, "session_id": session.id}
 
 
+class UpgradeRequest(BaseModel):
+    origin_url: str
+
+
+@router.post("/payments/upgrade")
+async def upgrade_plan(req: UpgradeRequest, request: Request, member=Depends(current_member)):
+    """Mensal -> Premium on the same Stripe subscription; Stripe charges only the prorated difference."""
+    _check_origin(req.origin_url, request)
+    sub = await active_subscription(member["user_id"])
+    if not sub:
+        raise HTTPException(404, "Você não tem um plano ativo")
+    if sub["lookup_key"] == "mm_premium":
+        raise HTTPException(409, "Você já está no Plano Premium")
+    if not sub.get("stripe_subscription_id"):
+        raise HTTPException(400, "Assinatura sem referência no Stripe")
+    stripe_ready()
+    try:
+        prices = (await run_in_threadpool(stripe.Price.list, lookup_keys=["mm_premium"], active=True, limit=1)).data
+        if not prices:
+            raise HTTPException(503, "Plano Premium indisponível")
+        s = await run_in_threadpool(stripe.Subscription.retrieve, sub["stripe_subscription_id"])
+        item_id = s["items"]["data"][0]["id"]
+        updated = await run_in_threadpool(
+            stripe.Subscription.modify, sub["stripe_subscription_id"],
+            items=[{"id": item_id, "price": prices[0].id}], proration_behavior="always_invoice",
+            payment_behavior="error_if_incomplete", expand=["latest_invoice"])
+    except stripe.StripeError as e:
+        logger.error("upgrade failed: %s", e)
+        raise HTTPException(402, "Não foi possível cobrar a diferença no cartão da assinatura. Tente novamente.")
+    inv = updated.get("latest_invoice") or {}
+    charged = int((inv.get("amount_paid") if isinstance(inv, dict) else 0) or 0)
+    await db.payment_transactions.update_one({"session_id": sub["session_id"]},
+                                             {"$set": {"lookup_key": "mm_premium", "upgraded_at": now(), "updated_at": now()}})
+    await db.payment_transactions.insert_one({
+        "session_id": f"upgrade_{uuid.uuid4()}", "user_id": member["user_id"], "user_email": member.get("email"),
+        "kind": "upgrade", "lookup_key": "mm_premium_upgrade", "items": [], "amount_cents": charged, "currency": "brl",
+        "status": "completed", "payment_status": "paid", "subscription_status": None,
+        "stripe_subscription_id": None, "created_at": now(), "updated_at": now()})
+    return {"ok": True, "plan": "mm_premium", "charged_cents": charged}
+
+
 async def fulfil(tx: dict) -> None:
     """Runs exactly once per paid transaction."""
-    if tx.get("kind") != "cart":
+    if tx.get("kind") not in ("cart", "item"):
         return
     for item in tx.get("items", []):
         try:
@@ -261,7 +318,7 @@ async def billing_portal(req: PortalRequest, request: Request, member=Depends(cu
     stripe_ready()
     try:
         portal = await run_in_threadpool(stripe.billing_portal.Session.create, customer=sub["stripe_customer_id"],
-                                         return_url=f"{req.origin_url}/biblioteca")
+                                         return_url=f"{req.origin_url}/estudio")
     except stripe.StripeError as e:
         logger.error("billing portal: %s", e)
         raise HTTPException(502, "Não foi possível abrir o portal de assinatura agora")
@@ -290,8 +347,12 @@ async def stripe_webhook(request: Request):
             {"session_id": obj["id"], "payment_status": {"$ne": "paid"}},
             {"$set": {"status": state, "payment_status": state, "updated_at": now()}})
     elif t in ("customer.subscription.updated", "customer.subscription.deleted"):
-        await db.payment_transactions.update_many(
-            {"stripe_subscription_id": obj["id"]}, {"$set": {"subscription_status": obj["status"], "updated_at": now()}})
+        upd = {"subscription_status": obj["status"], "updated_at": now()}
+        with suppress(Exception):
+            lk = obj["items"]["data"][0]["price"].get("lookup_key")
+            if lk in PLAN_KEYS:
+                upd["lookup_key"] = lk
+        await db.payment_transactions.update_many({"stripe_subscription_id": obj["id"]}, {"$set": upd})
     elif t == "charge.refunded":
         state = "refunded" if obj.get("refunded") else "partially_refunded"
         await db.payment_transactions.update_one(

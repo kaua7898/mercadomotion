@@ -1,0 +1,45 @@
+{
+  "summary": "V2.1 pass: backend regression (E1's /app/backend_test.py, ~110 checks, only 2 failures caused by stale test-user purchase state, not app bugs) + UI visual/functional testing via Playwright. Canvas previews render on /templates, /motion-de-texto, /numeros-e-graficos, /mockups (0 blank canvases, no console errors, hover animates, no R$ anywhere in catalog). Studio auth redirect, editing, colors, aspects, play/pause, checkout panel -> Stripe URL, admin MP4 export (1080x1920, ~14.8s, no watermark), mockup image upload, Mercado Prompt (non-sub locked, admin generate with chatgpt/gemini/gemini_pro/claude, send to Studio), Pricing -> Stripe, Creator submit (fixed price table, no price input), Admin approve/stats all work. Only minor visual/UX issues found.",
+  "backend_issues": {
+    "critical_bugs": [],
+    "flaky_endpoints": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Studio preview watermark", "issue": "Entitled user (admin, 'Liberado' badge) still sees the preview watermark 'PRÉVIA • LIBERE PARA BAIXAR SEM MARCA' (Studio.jsx passes `watermark` unconditionally). Also the watermark is large/centered, not 'subtle', and overlaps main headline in preview.", "selector": "[data-testid=studio-preview]", "fix_priority": "MEDIUM"},
+      {"component": "engine.js mockup-outdoor-cidade", "issue": "In 1:1 (and partly 9:16) the floating notification pill overlaps the chip list ('Alcance/Presença/Marca'); notification text 'Download liberado' is clipped at pill's right edge in 9:16; a hard-edged lighter rectangle shows behind the billboard.", "selector": "/template/mockup-outdoor-cidade (1:1, 9:16, scenes 02/04)", "fix_priority": "LOW"},
+      {"component": "engine.js kinetic-pop-words", "issue": "Bullet separators wrap badly: 'DIRETO • RÁPIDO • MEMORÁVEL' leaves a dangling leading/trailing bullet in 16:9 and 1:1; in 16:9 a narrow orange pill with white dot appears during word pop (mid-animation artifact).", "selector": "/template/kinetic-pop-words", "fix_priority": "LOW"},
+      {"component": "engine.js (cards 16:9 on /mockups)", "issue": "Some device mockups (Monitor de Frente / Close) touch/are cropped at right card edge; many template cards reuse the same laptop-dashboard UI so previews look repetitive; UI text inside mockup screens is tiny at card size (expected for thumbnails).", "selector": "[data-testid=explore-grid] canvas", "fix_priority": "LOW"},
+      {"component": "engine.js 9:16 layouts", "issue": "kpi-dashboard-cards and mockup-celular-3d in 9:16 have a large empty gap between headline and device/cards; KPI sparklines look like blobs.", "selector": "/template/kpi-dashboard-cards 9:16", "fix_priority": "LOW"},
+      {"component": "Routing", "issue": "/meus-videos and /planos return 'Página não encontrada' (real routes are /estudio and /precos). Add redirects if the spec URLs are expected.", "selector": "App.js routes", "fix_priority": "LOW"},
+      {"component": "Export", "issue": "Exported MP4 in headless Chromium averaged only ~5 fps (79 frames/14.8s) and mvhd duration is 0 (fragmented MP4, no mehd). Likely headless software-render limitation, but verify in real Chrome that export is smooth at 30fps.", "selector": "studio-download-button", "fix_priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Admin stats", "issue": "'Vendas por tipo' still lists legacy type 'tool' (V1 data, R$119) with raw label and counts in total revenue.", "affected_selectors": ["[data-testid=admin-sales-by-type]"]}
+    ],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "GET /api/products, /products/{slug}, type filters: no price_cents",
+    "/templates, /motion-de-texto, /numeros-e-graficos, /mockups: all canvases render, no console errors, no R$",
+    "Hover animation changes frames",
+    "Product page: animated preview, aspect + scene tabs, Dicas, Editar no Estúdio CTA, no price (ai-product-explainer + 8 other slugs in 3 aspects, no distortion)",
+    "Logged-out /estudio/:slug redirects to /sign-in?redirect=",
+    "Studio: edit text persists, palette swatch, aspect 9:16/1:1/16:9, scene chips, play/pause, watermark for non-entitled",
+    "Non-entitled checkout panel R$1,50 + plans; POST /payments/checkout-item -> checkout.stripe.com",
+    "Export gate 402 for non-entitled (text/data/mockup), 200 admin",
+    "Admin export downloads valid H.264 MP4 1080x1920 ~14.8s without watermark",
+    "Studio mockup image upload applies cover-crop without distortion; upload/media isolation, bad ext 400, 9MB 413",
+    "/estudio (Meus vídeos) lists projects",
+    "Mercado Prompt: logged-out CTA, non-sub locked/upgrade, admin generate (chatgpt, gemini, gemini_pro, claude all 200), send to Studio applies scenes, history API",
+    "/precos shows R$19,90 / R$29,90; Mensal CTA creates Stripe checkout",
+    "Creator submit: no price input, fixed-price table shown (R$0,99, 70%); admin approve works; stats by type/plan visible",
+    "Mobile (390px) product page no horizontal overflow"
+  ],
+  "test_report_links": ["/app/backend_test.py"],
+  "success_percentage": "backend 97% (2 failures were stale test-user state: buyer already owned the sampled template), frontend 93%",
+  "updated_files": [],
+  "action_item_for_main_agent": "1) Hide preview watermark in Studio when access.can_export is true and make it more subtle. 2) Fix overlap/clipping in mockup-outdoor-cidade 1:1/9:16 and bullet wrapping in kinetic-pop-words. 3) Optionally add redirects /meus-videos->/estudio and /planos->/precos. 4) Map/hide legacy 'tool' type in admin stats. 5) backend_test.py has a bug at the end (sum(res) where res holds lists) and uses a fixed test buyer that already owns a template; use a fresh buyer. Test data: I created and archived TEST_Criador Template (creator mm.creator); buyer1+clerk_test@example.com has a TEST_ edited project for kinetic-pop-words; TEST prompts deleted.",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

@@ -5,9 +5,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import ProductCard, { CardSkeleton } from "@/components/ProductCard";
 import { http } from "@/lib/api";
 
-const TABS = [["", "Todos"], ["template", "Templates"], ["pack", "Packs"], ["plugin", "Plugins & Scripts"], ["tool", "Ferramentas"], ["plugin,tool", "Plugins + Ferramentas"]];
+const TABS = [["", "Todos"], ["template", "Templates narrativos"], ["text", "Motion de texto"], ["data", "Números & gráficos"], ["mockup", "Mockups"]];
 
-export default function Explore({ presetType = "", title = "Explorar marketplace", eyebrow = "Catálogo" }) {
+export default function Explore({ presetType = "", title = "Explorar modelos", eyebrow = "Catálogo • vídeos de 15s" }) {
   const [params, setParams] = useSearchParams();
   const type = params.get("type") ?? presetType;
   const category = params.get("category") || "";
@@ -37,13 +37,13 @@ export default function Explore({ presetType = "", title = "Explorar marketplace
     if (k !== "page") n.delete("page");
     setParams(n);
   };
-  const tabs = presetType ? TABS.filter(([k]) => presetType.split(",").includes(k) || k === presetType) : TABS.filter(([k]) => k !== "plugin,tool");
+  const tabs = TABS;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10" data-testid="explore-page">
       <span className="font-mono text-xs uppercase tracking-[0.2em] text-[#D7FF2F]">{eyebrow}</span>
       <h1 className="text-3xl sm:text-5xl font-bold tracking-tight mt-2">{title}</h1>
-      <p className="text-[#A7A9B8] mt-3">{data ? `${data.total} itens encontrados` : "Carregando..."} • passe o mouse para ver a prévia animada</p>
+      <p className="text-[#A7A9B8] mt-3">{data ? `${data.total} vídeos de 15s` : "Carregando..."} • passe o mouse para ver a prévia • clique em Editar para abrir no Mercado Estúdio</p>
 
       <div className="mt-8 flex flex-wrap gap-2">
         {tabs.map(([k, label]) => (
@@ -81,8 +81,6 @@ export default function Explore({ presetType = "", title = "Explorar marketplace
             <SelectItem value="featured">Destaques</SelectItem>
             <SelectItem value="popular">Mais vendidos</SelectItem>
             <SelectItem value="new">Mais novos</SelectItem>
-            <SelectItem value="price_asc">Menor preço</SelectItem>
-            <SelectItem value="price_desc">Maior preço</SelectItem>
           </SelectContent>
         </Select>
       </div>
